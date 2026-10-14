@@ -1,0 +1,1002 @@
+<!doctype html>
+<!-- anatomy_explorer.html v1.2 2026-08-31 — touch picking (synthetic pointermove),
+     keyboard + a11y ('/' search, arrows/Enter/Escape, aria-live detail,
+     focus-visible), always-visible credits, gaits unified through the scene's
+     ModeSwitch script, synonym search, #deep-links + frame-selected camera.
+     Shading choice is measured by tools_x3d/perf_probe.js — see its header. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LOA5 Anatomy Explorer — HAnim / X3D</title>
+<script src="vendor/x_ite/x_ite.min.js"></script>
+<style>
+  :root {
+    --bg:#0a0b0e; --panel:rgba(19,21,27,.86); --line:rgba(255,255,255,.10);
+    --ink:#e8eaf0; --dim:#8d93a3; --dim2:#c3c8d4;
+    --gold:#ffb92e; --axial:#5ac8fa; --appen:#ff9f6e;
+    --good:#4ade80; --bad:#f87171;
+    --font:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Helvetica,Arial,sans-serif;
+    --mono:ui-monospace,SFMono-Regular,Menlo,monospace;
+  }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--ink);
+              font-family:var(--font); overflow:hidden; }
+  x3d-canvas { position:fixed; inset:0; width:100vw; height:100vh; display:block; }
+
+  .hud { position:fixed; z-index:10; }
+  .glass { background:var(--panel); border:1px solid var(--line); border-radius:14px;
+           backdrop-filter:blur(22px) saturate(1.3); -webkit-backdrop-filter:blur(22px) saturate(1.3);
+           box-shadow:0 18px 50px rgba(0,0,0,.55); }
+
+  /* ---------- title + mode tabs ---------- */
+  #title { top:20px; left:22px; width:326px; padding:14px 16px 0; }
+  #title h1 { margin:0; font-size:14.5px; letter-spacing:.10em; text-transform:uppercase; font-weight:650; }
+  #title p  { margin:5px 0 12px; font-size:11.5px; color:var(--dim); }
+  #tabs { display:flex; gap:0; border-top:1px solid var(--line); margin:0 -16px; }
+  #tabs button { flex:1; border:0; border-radius:0; background:transparent; padding:11px 0;
+                 font-size:11.5px; font-weight:600; letter-spacing:.05em; color:var(--dim); cursor:pointer; }
+  #tabs button:first-child { border-bottom-left-radius:13px; }
+  #tabs button:last-child  { border-bottom-right-radius:13px; }
+  #tabs button.on { color:var(--gold); background:rgba(255,185,46,.10); }
+  #tabs button:hover:not(.on) { color:var(--ink); background:rgba(255,255,255,.05); }
+
+  /* ---------- left working panel ---------- */
+  #rail { top:158px; left:22px; width:326px; max-height:calc(100vh - 260px);
+          padding:16px; overflow-y:auto; }
+  #rail::-webkit-scrollbar { width:5px; }
+  #rail::-webkit-scrollbar-thumb { background:rgba(255,255,255,.14); border-radius:3px; }
+  .pane { display:none; } .pane.on { display:block; }
+  h3.sec { margin:0 0 10px; font-size:10px; letter-spacing:.12em; text-transform:uppercase;
+           color:var(--dim); font-weight:650; }
+
+  /* group browser */
+  .grp-row { display:flex; justify-content:space-between; align-items:center; padding:8px 10px;
+             border-radius:8px; cursor:pointer; font-size:12.5px; }
+  .grp-row:hover { background:rgba(255,255,255,.07); }
+  .grp-row .n { font-family:var(--mono); font-size:11px; color:var(--dim); }
+  .grp-row.open { background:rgba(255,255,255,.06); }
+  .grp-kids { display:none; padding:2px 0 8px 10px; }
+  .grp-kids.on { display:block; }
+  .bone-row { padding:5.5px 10px; border-radius:6px; cursor:pointer; font-size:12px; color:var(--dim2); }
+  .bone-row:hover { background:rgba(255,255,255,.08); color:var(--ink); }
+  .bone-row.sel { background:rgba(255,185,46,.16); color:var(--gold); }
+
+  /* the 256-vs-206 reconciliation */
+  #recon { margin-bottom:18px; padding-bottom:16px; border-bottom:1px solid var(--line); }
+  .rbar { display:flex; height:9px; border-radius:5px; overflow:hidden; margin:10px 0 9px; }
+  .rbar i { display:block; }
+  .rkey { display:flex; flex-wrap:wrap; gap:9px; font-size:10.5px; color:var(--dim); margin-bottom:11px; }
+  .rkey span { display:flex; align-items:center; gap:4px; }
+  .rkey b { width:8px; height:8px; border-radius:2px; }
+  #recon p { font-size:12px; line-height:1.6; color:var(--dim2); margin:0 0 10px; }
+  .rdelta { font-family:var(--mono); font-size:11px; line-height:1.75; }
+  .rdelta div { display:flex; justify-content:space-between; gap:10px; }
+  .rdelta .d { font-weight:650; }
+  .rdelta .neg { color:var(--bad); } .rdelta .pos { color:var(--good); }
+  .rdelta em { color:var(--dim); font-style:normal; }
+
+  /* region essay, shown when a group is opened in the tree */
+  .essay { font-size:12px; line-height:1.62; color:var(--dim2); padding:10px 10px 12px;
+           border-left:2px solid rgba(255,185,46,.4); margin:2px 0 8px 10px; }
+
+  /* tours */
+  .tour { padding:11px 12px; border:1px solid var(--line); border-radius:10px; margin-bottom:8px;
+          cursor:pointer; }
+  .tour:hover { background:rgba(255,255,255,.06); }
+  .tour b { display:block; font-size:13px; font-weight:600; margin-bottom:3px; }
+  .tour span { font-size:11.5px; color:var(--dim); line-height:1.45; }
+  #tourRun { display:none; } #tourRun.on { display:block; }
+  #tstep { font-size:13.5px; font-weight:650; margin:0 0 8px; }
+  #ttext { font-size:12.5px; line-height:1.62; color:var(--dim2); margin:0 0 14px; }
+  #tnav { display:flex; gap:8px; align-items:center; }
+  #tprog { flex:1; font-size:11px; color:var(--dim); font-family:var(--mono); }
+
+  /* quiz */
+  #qprompt { font-size:14px; line-height:1.5; font-weight:600; margin:0 0 12px; }
+  #qfeed { font-size:12.5px; line-height:1.6; margin:12px 0 0; padding:11px 12px; border-radius:9px; display:none; }
+  #qfeed.on { display:block; }
+  #qfeed.good { background:rgba(74,222,128,.13); border:1px solid rgba(74,222,128,.35); }
+  #qfeed.bad  { background:rgba(248,113,113,.13); border:1px solid rgba(248,113,113,.35); }
+  #qscore { display:flex; gap:14px; font-size:11px; color:var(--dim); font-family:var(--mono);
+            margin-bottom:12px; }
+  #qscore b { color:var(--ink); }
+
+  /* ---------- detail ---------- */
+  #detail { top:20px; right:22px; width:340px; padding:18px 20px 20px; }
+  #detail.empty .filled { display:none; }
+  #detail .hint { color:var(--dim); font-size:12.5px; line-height:1.55; margin:0; }
+  #detail:not(.empty) .hint { display:none; }
+  #bname { margin:0; font-size:23px; font-weight:650; letter-spacing:-.01em; line-height:1.15; }
+  #bmeta { margin:9px 0 13px; display:flex; gap:6px; flex-wrap:wrap; }
+  .chip { font-size:9.5px; letter-spacing:.08em; text-transform:uppercase; font-weight:650;
+          padding:3.5px 8px; border-radius:20px; border:1px solid currentColor; }
+  .chip.axial { color:var(--axial); } .chip.appendicular { color:var(--appen); }
+  .chip.id { color:var(--dim); font-family:var(--mono); text-transform:none;
+             letter-spacing:0; border-color:var(--line); }
+  .chip.nb { color:#c9a4ff; }
+  #bbody { max-height:52vh; overflow-y:auto; }
+  #bbody::-webkit-scrollbar { width:5px; }
+  #bbody::-webkit-scrollbar-thumb { background:rgba(255,255,255,.14); border-radius:3px; }
+  .fld { margin:0 0 13px; }
+  .fld h4 { margin:0 0 4px; font-size:9.5px; letter-spacing:.11em; text-transform:uppercase;
+            color:var(--dim); font-weight:650; }
+  .fld p { margin:0; font-size:12.5px; line-height:1.6; color:var(--dim2); }
+  .fld.note p { color:#e6d7b0; }
+  .arts { display:flex; flex-wrap:wrap; gap:5px; }
+  .arts span { font-size:11px; padding:3px 7px; border-radius:6px; background:rgba(255,255,255,.07);
+               color:var(--dim2); }
+
+  /* ---------- controls ---------- */
+  #controls { bottom:20px; left:50%; transform:translateX(-50%);
+              padding:11px 13px; display:flex; gap:14px; align-items:center; }
+  .grp { display:flex; gap:5px; align-items:center; }
+  .grp > label { font-size:9.5px; letter-spacing:.11em; text-transform:uppercase;
+                 color:var(--dim); margin-right:3px; font-weight:650; }
+  button { font-family:inherit; font-size:12px; font-weight:550; color:var(--ink);
+           background:rgba(255,255,255,.055); border:1px solid var(--line);
+           padding:6.5px 12px; border-radius:8px; cursor:pointer; transition:.14s; white-space:nowrap; }
+  button:hover { background:rgba(255,255,255,.13); }
+  button.on { background:var(--gold); border-color:var(--gold); color:#1a1205; }
+  button:disabled { opacity:.35; cursor:default; }
+  .sep { width:1px; height:24px; background:var(--line); }
+
+  /* keyboard visibility — outline only for keyboard focus, not mouse clicks */
+  :focus-visible { outline:2px solid var(--gold); outline-offset:2px; }
+  #q:focus-visible { outline-offset:-2px; border-radius:14px; }
+
+  /* ---------- search ---------- */
+  #search { top:20px; left:50%; transform:translateX(-50%); width:300px; padding:0; }
+  #q { width:100%; background:transparent; border:0; outline:0; color:var(--ink);
+       font-family:inherit; font-size:13px; padding:11px 14px; }
+  #q::placeholder { color:var(--dim); }
+  #hits { list-style:none; margin:0; padding:0; max-height:300px; overflow-y:auto;
+          border-top:1px solid var(--line); display:none; }
+  #hits.show { display:block; }
+  #hits li { padding:8px 14px; font-size:12.5px; cursor:pointer; display:flex;
+             justify-content:space-between; gap:10px; }
+  #hits li:hover { background:rgba(255,255,255,.09); }
+  #hits li.act { background:rgba(255,185,46,.16); color:var(--gold); }
+  #hits li .r { font-size:9.5px; text-transform:uppercase; color:var(--dim); }
+  #hits li .syn { font-size:10.5px; color:var(--dim); font-style:italic; }
+
+  #tip { position:fixed; z-index:20; pointer-events:none; padding:5px 9px; border-radius:7px;
+         background:rgba(10,11,14,.92); border:1px solid var(--line); font-size:11.5px;
+         font-weight:550; opacity:0; transition:opacity .1s; white-space:nowrap; }
+  #tip.show { opacity:1; }
+
+  #load { position:fixed; inset:0; z-index:50; display:grid; place-items:center;
+          background:var(--bg); transition:opacity .5s; }
+  #load.gone { opacity:0; pointer-events:none; }
+  #pprog { width:290px; text-align:center; }
+  #pwrap { height:6px; border-radius:3px; background:rgba(255,255,255,.12); overflow:hidden; }
+  #pbar { height:100%; width:0%; background:var(--gold); border-radius:3px; transition:width .15s; }
+  #pmsg { color:var(--dim); font-size:12px; letter-spacing:.1em; text-transform:uppercase;
+          margin:16px 0 0; }
+  #pbytes { color:var(--dim); font-family:var(--mono); font-size:11px; margin:7px 0 0;
+            min-height:14px; }
+  #perr { display:none; width:340px; padding:18px 20px; text-align:left; }
+  #perr h2 { margin:0 0 8px; font-size:15px; font-weight:650; color:var(--bad); }
+  #perrmsg { margin:0 0 14px; font-size:12.5px; line-height:1.6; color:var(--dim2);
+             font-family:var(--mono); word-break:break-word; }
+
+  #credit { bottom:92px; right:22px; padding:9px 12px; font-size:10px; color:var(--dim);
+            line-height:1.5; max-width:300px; }
+  #credit b { color:#aeb4c2; font-weight:600; }
+  /* attribution must ALWAYS be visible — below 1200px it shrinks, never hides */
+  @media (max-width:1200px) { #credit { max-width:210px; font-size:9px; padding:7px 9px; } }
+  @media (max-width:860px)  { #credit { bottom:150px; right:12px; max-width:180px; } }
+</style>
+</head>
+<body>
+
+<x3d-canvas id="cv" update="auto"></x3d-canvas>
+<div id="load"><div>
+  <div id="pprog">
+    <div id="pwrap"><div id="pbar"></div></div>
+    <p id="pmsg">Loading the skeleton</p>
+    <p id="pbytes"></p>
+  </div>
+  <div id="perr" class="glass">
+    <h2>Couldn&rsquo;t load the skeleton</h2>
+    <p id="perrmsg"></p>
+    <button id="retry" class="on">Retry</button>
+  </div>
+</div></div>
+
+<div id="title" class="hud glass">
+  <h1>LOA5 Anatomy Explorer</h1>
+  <p><b id="nbones">256</b> parts · 150 joints · HAnim LOA-5 · X3D</p>
+  <div id="tabs">
+    <button data-m="explore" class="on">Explore</button>
+    <button data-m="learn">Learn</button>
+    <button data-m="quiz">Quiz</button>
+  </div>
+</div>
+
+<div id="rail" class="hud glass">
+  <!-- EXPLORE: browse by anatomical group -->
+  <div class="pane on" id="pane-explore">
+    <h3 class="sec">Browse by region</h3>
+    <div id="tree"></div>
+  </div>
+
+  <!-- LEARN: the count reconciliation, then the guided tours -->
+  <div class="pane" id="pane-learn">
+    <div id="recon"></div>
+    <div id="tourList"><h3 class="sec">Guided lessons</h3></div>
+    <div id="tourRun">
+      <h3 class="sec" id="ttitle"></h3>
+      <p id="tstep"></p>
+      <p id="ttext"></p>
+      <div id="tnav">
+        <button id="tprev">← Back</button>
+        <button id="tnext" class="on">Next →</button>
+        <span id="tprog"></span>
+        <button id="tquit">Exit</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- QUIZ -->
+  <div class="pane" id="pane-quiz">
+    <div id="qintro">
+      <h3 class="sec">Find the bone</h3>
+      <p style="font-size:12.5px;line-height:1.6;color:var(--dim2);margin:0 0 14px">
+        You'll be asked to find a bone by what it <i>does</i>, not by its name.
+        Click it on the skeleton.</p>
+      <button id="qstart" class="on">Start quiz</button>
+    </div>
+    <div id="qrun" style="display:none">
+      <div id="qscore"><span>Q <b id="qn">1</b>/<b id="qtot">20</b></span>
+                       <span>Score <b id="qsc">0</b></span>
+                       <span>Streak <b id="qst">0</b></span></div>
+      <p id="qprompt"></p>
+      <div style="display:flex;gap:8px">
+        <button id="qskip">Skip</button>
+        <button id="qreveal">Show me</button>
+      </div>
+      <div id="qfeed"></div>
+    </div>
+  </div>
+</div>
+
+<div id="search" class="hud glass">
+  <input id="q" type="text" placeholder="Search — femur, C4, kneecap…" autocomplete="off"
+         role="combobox" aria-expanded="false" aria-controls="hits" aria-autocomplete="list"
+         aria-label="Search bones (press / to focus)">
+  <ul id="hits" role="listbox" aria-label="Search results"></ul>
+</div>
+
+<div id="detail" class="hud glass empty" role="region" aria-label="Bone detail" aria-live="polite">
+  <p class="hint">Click any bone to identify it.<br>Hover to preview.</p>
+  <div class="filled">
+    <h2 id="bname"></h2>
+    <div id="bmeta"></div>
+    <div id="bbody"></div>
+  </div>
+</div>
+
+<div id="controls" class="hud glass" role="toolbar" aria-label="Scene controls">
+  <div class="grp" id="gait" role="group" aria-label="Gait">
+    <label aria-hidden="true">Gait</label>
+    <button data-t="" class="on" aria-label="Gait: stand still" aria-pressed="true">Stand</button>
+    <button data-t="WalkTimer" aria-label="Gait: walk cycle" aria-pressed="false">Walk</button>
+    <button data-t="RunTimer" aria-label="Gait: run cycle" aria-pressed="false">Run</button>
+    <button data-t="JumpTimer" aria-label="Gait: jump cycle" aria-pressed="false">Jump</button>
+  </div>
+  <div class="sep"></div>
+  <div class="grp" id="views" role="group" aria-label="Viewpoint">
+    <label aria-hidden="true">View</label>
+    <button data-v="VP_Body" class="on" aria-label="View: full body" aria-pressed="true">Body</button>
+    <button data-v="VP_Skull" aria-label="View: skull" aria-pressed="false">Skull</button>
+    <button data-v="VP_Ribcage" aria-label="View: rib cage" aria-pressed="false">Ribs</button>
+    <button data-v="VP_Spine" aria-label="View: vertebral column" aria-pressed="false">Spine</button>
+    <button data-v="VP_Hand" aria-label="View: left hand" aria-pressed="false">Hand</button>
+    <button data-v="VP_Foot" aria-label="View: left foot" aria-pressed="false">Foot</button>
+  </div>
+  <div class="sep"></div>
+  <div class="grp" id="regions" role="group" aria-label="Region filter">
+    <label aria-hidden="true">Region</label>
+    <button data-r="all" class="on" aria-label="Show all regions" aria-pressed="true">All</button>
+    <button data-r="axial" aria-label="Show axial skeleton only" aria-pressed="false">Axial</button>
+    <button data-r="appendicular" aria-label="Show appendicular skeleton only" aria-pressed="false">Appendicular</button>
+  </div>
+  <div class="sep"></div>
+  <button id="frame" aria-label="Frame the camera on the selected bone">Frame</button>
+  <button id="isolate" aria-label="Isolate the selected bone" aria-pressed="false">Isolate</button>
+  <button id="reset" aria-label="Reset view, gait, region and selection">Reset</button>
+</div>
+
+<div id="credit" class="hud glass">
+  Bone meshes &amp; anatomical text: <b>Don Brutzman, Joe Williams, John Carlson,
+  Damon Hernandez</b> — Web3D Consortium HAnim <b>AllBonesLOA5Skeletons</b>.
+  Scene authored through <b>x3d_mcp</b> + <b>Technē</b>. Rendered by X_ITE.
+</div>
+
+<div id="tip"></div>
+
+<script>
+// ---------------------------------------------------------------------------
+// Each bone exposes a naming triple, and that is the whole scene API:
+//     <bone>       Transform        -> .visible     (region toggles, isolate)
+//     TS_<bone>    TouchSensor      -> isOver       (what is under the cursor)
+//     MAT_<bone>   PhysicalMaterial -> .baseColor   (highlight)
+// ---------------------------------------------------------------------------
+const GOLD  = [1.00, 0.72, 0.13];
+const GLOW  = [0.42, 0.26, 0.00];
+const HOVER = [0.62, 0.80, 1.00];
+const TEACH = [0.35, 0.85, 1.00];   // tour highlight: cyan, distinct from selection
+const TGLOW = [0.05, 0.22, 0.34];
+const RIGHT = [0.30, 0.90, 0.45];   // quiz: correct
+const WRONG = [0.95, 0.35, 0.35];
+
+const $  = s => document.querySelector(s);
+const cv = $('#cv');
+const sf = c => new X3D.SFColor(c[0], c[1], c[2]);
+
+let scene = null, BONES = [], byName = {}, KB = null;
+const M = {};                        // bone -> {mat, tf, base}
+let lastOver = null, selected = null, isolated = false, region = 'all';
+let painted = new Set();             // bones currently painted by tour/quiz
+let mode = 'explore';
+
+/* ---------- painting ---------- */
+function paint(bone, base, emis) {
+  const m = M[bone]; if (!m || !m.mat) return;
+  try {
+    m.mat.baseColor = sf(base);
+    if ('emissiveColor' in m.mat) m.mat.emissiveColor = sf(emis || [0,0,0]);
+  } catch (e) {}
+}
+function restore(bone) { const m = M[bone]; if (m) paint(bone, m.base, [0,0,0]); }
+function clearPainted() { painted.forEach(b => { if (b !== selected) restore(b); }); painted.clear(); }
+
+function setVisible(bone, on) {
+  const m = M[bone]; if (!m || !m.tf) return;
+  try { m.tf.visible = on; } catch (e) {}
+}
+function showAll() { BONES.forEach(b => setVisible(b.name, true)); }
+
+/* ---------- selection + detail panel ---------- */
+function select(bone, opts = {}) {
+  if (selected && selected !== bone && !painted.has(selected)) restore(selected);
+  selected = bone;
+  if (!bone) { $('#detail').classList.add('empty'); if (!opts.noHash) setHash(''); return; }
+  if (!opts.noPaint) paint(bone, GOLD, GLOW);
+
+  const b = byName[bone] || { display: bone, region: '', description: '' };
+  const k = (KB && KB.bones && KB.bones[bone]) || {};
+
+  $('#bname').textContent = b.display;
+
+  const chips = [`<span class="chip ${b.region}">${b.region}</span>`,
+                 `<span class="chip id">${bone}</span>`];
+  if (b.kind && b.kind !== 'bone') chips.push(`<span class="chip nb">${b.kind}</span>`);
+  $('#bmeta').innerHTML = chips.join('');
+
+  const fld = (h, t, cls) => t ? `<div class="fld ${cls||''}"><h4>${h}</h4><p>${t}</p></div>` : '';
+  let html = '';
+  // 83 of the 256 parts carry researched entries; the rest fall back on the
+  // model's own group and the prose that ships inside the mesh file.
+  html += fld('Group', k.group || b.groupFallback);
+  if (k.function)  html += fld('Function', k.function);
+  html += fld('Description', b.description);
+  if (k.articulates_with && k.articulates_with.length)
+    html += `<div class="fld"><h4>Articulates with</h4><div class="arts">` +
+            k.articulates_with.map(a => `<span>${a}</span>`).join('') + `</div></div>`;
+  if (k.note)      html += fld('Note', k.note, 'note');
+  $('#bbody').innerHTML = html;
+  $('#detail').classList.remove('empty');
+
+  // keep the tree in sync
+  document.querySelectorAll('.bone-row').forEach(r =>
+    r.classList.toggle('sel', r.dataset.n === bone));
+
+  if (isolated) applyIsolate();
+  if (!opts.noHash) setHash(bone);
+}
+
+/* ---------- deep links (#l_femur) + frame-selected camera ---------- */
+function setHash(bone) {
+  const h = bone ? '#' + bone : '';
+  if (location.hash === h) return;
+  try { history.replaceState(null, '', h || location.pathname + location.search); } catch (e) {}
+}
+// One runtime Viewpoint, created on first use and re-aimed on every frame call.
+// Binding it animates there (NavigationInfo transitionType defaults to LINEAR).
+let frameVP = null;
+const FRAME_K = 3.2;                 // camera distance = FRAME_K * bone radius
+function frameSelected(bone) {
+  const b = byName[bone];
+  const ok = b && Array.isArray(b.center) && b.center.length === 3
+               && typeof b.radius === 'number' && b.radius > 0;
+  if (!ok) {                          // manifest without center/radius: degrade
+    try { scene.getNamedNode('VP_Body').set_bind = true; } catch (e) {}
+    return;
+  }
+  try {
+    if (!frameVP) {
+      frameVP = scene.createNode('Viewpoint');
+      frameVP.description = 'Framed bone';
+      frameVP.fieldOfView = 0.72;
+      frameVP.nearDistance = 0.005;
+      frameVP.farDistance = 80.0;
+      if (typeof scene.addRootNode === 'function') scene.addRootNode(frameVP);
+      else scene.rootNodes.push(frameVP);
+    }
+    const c = b.center, d = Math.max(FRAME_K * b.radius, 0.16);
+    frameVP.position = new X3D.SFVec3f(c[0], c[1], c[2] + d);
+    frameVP.centerOfRotation = new X3D.SFVec3f(c[0], c[1], c[2]);
+    frameVP.orientation = new X3D.SFRotation(0, 0, 1, 0);
+    frameVP.set_bind = true;
+    document.querySelectorAll('#views button').forEach(x => {
+      x.classList.remove('on'); x.setAttribute('aria-pressed', 'false');
+    });
+  } catch (e) {}
+}
+function applyHash() {
+  const h = decodeURIComponent(location.hash.replace(/^#/, ''));
+  if (h && M[h]) { select(h, { noHash: true }); frameSelected(h); }
+}
+addEventListener('hashchange', applyHash);
+
+/* ---------- region / isolate ---------- */
+function applyRegion() {
+  BONES.forEach(b => setVisible(b.name,
+    isolated ? (b.name === selected) : (region === 'all' || b.region === region)));
+}
+function applyIsolate() {
+  if (isolated) BONES.forEach(b => setVisible(b.name, b.name === selected));
+  else applyRegion();
+}
+
+/* ---------- scene hookup ---------- */
+function hookScene() {
+  const browser = cv.browser;
+  scene = browser.currentScene;
+  // X_ITE pops its own chip whenever a Viewpoint binds, and renders
+  // TouchSensor.description as a native tooltip. Both fight the HTML chrome.
+  try { browser.setBrowserOption('Notifications', false); } catch (e) {}
+  try { browser.setBrowserOption('Shading', 'PHONG'); } catch (e) {}
+  // MEASURED (tools_x3d/perf_probe.js 2026-08-31, 2x2 shading x shadows):
+  // shadow mapping costs ~24% of the frame; PHONG vs GOURAUD costs nothing.
+  // So PHONG stays (better-looking, free) and the KeyLight's shadows go.
+  // The authored default lives in studio_spine.x3d (shadows='true'); turning
+  // it off there is build_anatomy_spine.py's call — this is the runtime win.
+  try { scene.getNamedNode('KeyLight').shadows = false; } catch (e) {}
+
+  let hooked = 0;
+  for (const b of BONES) {
+    const rec = {};
+    try { rec.mat = scene.getNamedNode('MAT_' + b.name);
+          rec.base = Array.from(rec.mat.baseColor); } catch (e) { rec.base = [1,1,1]; }
+    try { rec.tf = scene.getNamedNode(b.name); } catch (e) {}
+    M[b.name] = rec;
+    try {
+      const ts = scene.getNamedNode('TS_' + b.name);
+      // isOver is the only reliable identity signal: touchTime does NOT fire
+      // while the figure is animating (the bone moves out from under the cursor
+      // between press and release, so X3D suppresses the touch). Selection is
+      // therefore driven from the DOM pointerdown below, using lastOver.
+      ts.getField('isOver').addFieldCallback('ax', over => {
+        if (over) {
+          lastOver = b.name;
+          if (b.name !== selected && !painted.has(b.name)) paint(b.name, HOVER, [.05,.09,.16]);
+          const t = $('#tip'); t.textContent = b.display; t.classList.add('show');
+        } else {
+          if (lastOver === b.name) { lastOver = null; $('#tip').classList.remove('show'); }
+          if (b.name !== selected && !painted.has(b.name)) restore(b.name);
+        }
+      });
+      hooked++;
+    } catch (e) {}
+  }
+  $('#nbones').textContent = hooked;
+  hookModeSwitch();                   // DOM gait highlight follows the scene
+  buildTree();
+  buildRecon();
+  $('#load').classList.add('gone');
+  applyHash();                        // #l_femur deep link: select + frame
+}
+
+addEventListener('pointermove', e => {
+  const t = $('#tip');
+  t.style.left = (e.clientX + 14) + 'px';
+  t.style.top  = (e.clientY + 16) + 'px';
+});
+function pickSelect(bone) {
+  if (mode === 'quiz' && quiz.live) return answer(bone);
+  select(bone);
+}
+cv.addEventListener('pointerdown', e => {
+  // TOUCH: there is no hover, so isOver has never fired and lastOver is stale
+  // or null. Additive fix: synthesize a pointermove at the touch point so
+  // X_ITE's picking runs, wait one rAF for the isOver callbacks to update
+  // lastOver, then take the exact same selection path. Mouse path untouched.
+  if (e.pointerType === 'touch') {
+    try {
+      cv.dispatchEvent(new PointerEvent('pointermove', {
+        bubbles: true, composed: true,
+        clientX: e.clientX, clientY: e.clientY,
+        screenX: e.screenX, screenY: e.screenY,
+        pointerId: e.pointerId, pointerType: 'touch', isPrimary: true,
+      }));
+    } catch (err) {}
+    requestAnimationFrame(() => {
+      if (lastOver) return pickSelect(lastOver);
+      // picking can land one frame later under load — one defensive retry
+      requestAnimationFrame(() => { if (lastOver) pickSelect(lastOver); });
+    });
+    return;
+  }
+  if (!lastOver) return;
+  pickSelect(lastOver);
+});
+
+/* ---------- group tree (grouped by the model's own classification) ---------- */
+function buildTree() {
+  const groups = {};
+  for (const b of BONES) (groups[b.groupFallback || 'Other'] ||= []).push(b);
+  const order = Object.keys(groups).sort((a, c) => groups[c].length - groups[a].length);
+
+  $('#tree').innerHTML = order.map(g => `
+    <div class="grp-row" data-g="${g}"><span>${g}</span><span class="n">${groups[g].length}</span></div>
+    <div class="grp-kids" data-k="${g}">
+      ${groups[g].map(b => `<div class="bone-row" data-n="${b.name}">${b.display}</div>`).join('')}
+    </div>`).join('');
+
+  $('#tree').addEventListener('click', e => {
+    const g = e.target.closest('.grp-row');
+    if (g) {
+      const kids = $(`.grp-kids[data-k="${CSS.escape(g.dataset.g)}"]`);
+      const open = kids.classList.toggle('on');
+      g.classList.toggle('open', open);
+      clearPainted();
+      if (open) {
+        // light the whole group at once — seeing "all 24 ribs" or "all 8 carpals"
+        // as one lit set is the point of browsing by group
+        for (const el of kids.querySelectorAll('.bone-row')) {
+          paint(el.dataset.n, TEACH, TGLOW); painted.add(el.dataset.n);
+        }
+      }
+      return;
+    }
+    const b = e.target.closest('.bone-row');
+    if (b) select(b.dataset.n);
+  });
+}
+
+/* ---------- why N parts and not 206 bones? ---------- */
+function buildRecon() {
+  if (!KB || !KB.reconciliation) return;
+  const r = KB.reconciliation, k = r.kinds;
+  const total = Object.values(k).reduce((a, b) => a + b, 0);
+  const COL = { bone:'#e8eaf0', tooth:'#c9a4ff', disc:'#5ac8fa', cartilage:'#ffd479' };
+
+  const bar = Object.entries(k).map(([n, v]) =>
+    `<i style="width:${(v/total*100).toFixed(2)}%;background:${COL[n]||'#666'}"></i>`).join('');
+  const LABEL = { bone:'bones', tooth:'teeth', disc:'discs', cartilage:'cartilage' };
+  const key = Object.entries(k).map(([n, v]) =>
+    `<span><b style="background:${COL[n]||'#666'}"></b>${v} ${LABEL[n] || n}</span>`).join('');
+
+  // only the groups that actually differ — that is the whole story
+  const deltas = r.rows.filter(x => x.delta !== 0).map(x => `
+    <div><em>${x.group}</em><span class="d ${x.delta>0?'pos':'neg'}">${x.delta>0?'+':''}${x.delta}</span></div>`).join('');
+
+  $('#recon').innerHTML = `
+    <h3 class="sec">Why ${total} parts, not ${r.canonical_bones} bones?</h3>
+    <div class="rbar">${bar}</div>
+    <div class="rkey">${key}</div>
+    <p>You have <b>${r.canonical_bones} bones</b>. This model has <b>${total} clickable
+       parts</b> — because it also carries the teeth, the intervertebral discs and some
+       cartilage, and <i>none of those are bones</i>. Strip them out and
+       <b>${r.model_bones} bones</b> remain. The last ${Math.abs(r.model_bones - r.canonical_bones)}
+       are simply absent from the model:</p>
+    <div class="rdelta">${deltas}</div>
+    <p style="margin-top:10px">The six <b>auditory ossicles</b> are sealed inside the temporal
+       bone and were never modelled. Nor was the <b>hyoid</b>, which is the one bone in you that
+       articulates with no other bone. And the left little toe is missing its tip — a real gap
+       in the source asset, not a fact about you.</p>`;
+}
+
+/* ---------- modes ---------- */
+$('#tabs').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-m]'); if (!btn) return;
+  mode = btn.dataset.m;
+  document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === btn));
+  document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === 'pane-' + mode));
+  clearPainted(); showAll(); isolated = false; $('#isolate').classList.remove('on');
+  if (mode !== 'learn') tour.stop();
+  if (mode !== 'quiz')  quiz.stop();
+});
+
+/* ---------- guided tours ---------- */
+const tour = {
+  t: null, i: 0,
+  start(id) {
+    this.t = KB.tours.find(x => x.id === id); this.i = 0;
+    $('#tourList').style.display = 'none';
+    $('#tourRun').classList.add('on');
+    $('#ttitle').textContent = this.t.title;
+    this.render();
+  },
+  render() {
+    const s = this.t.steps[this.i];
+    $('#tstep').textContent = s.title;
+    $('#ttext').textContent = s.text;
+    $('#tprog').textContent = `${this.i + 1} / ${this.t.steps.length}`;
+    $('#tprev').disabled = this.i === 0;
+    $('#tnext').textContent = this.i === this.t.steps.length - 1 ? 'Done' : 'Next →';
+
+    clearPainted(); showAll(); isolated = false;
+    if (s.view) { try { scene.getNamedNode(s.view).set_bind = true; } catch (e) {} }
+    const set = new Set(s.bones.filter(b => M[b]));
+    if (s.isolate) BONES.forEach(b => setVisible(b.name, set.has(b.name)));
+    set.forEach(b => { paint(b, TEACH, TGLOW); painted.add(b); });
+    if (set.size === 1) select([...set][0], { noPaint: true });
+  },
+  next() { if (this.i < this.t.steps.length - 1) { this.i++; this.render(); } else this.stop(); },
+  prev() { if (this.i > 0) { this.i--; this.render(); } },
+  stop() {
+    this.t = null;
+    $('#tourRun').classList.remove('on');
+    $('#tourList').style.display = '';
+    clearPainted(); showAll();
+    try { scene.getNamedNode('VP_Body').set_bind = true; } catch (e) {}
+  },
+};
+$('#tnext').addEventListener('click', () => tour.next());
+$('#tprev').addEventListener('click', () => tour.prev());
+$('#tquit').addEventListener('click', () => tour.stop());
+
+/* ---------- quiz ---------- */
+const quiz = {
+  qs: [], i: 0, score: 0, streak: 0, live: false,
+  start() {
+    this.qs = KB.quiz.slice().sort((a, b) => a.level - b.level);
+    this.i = 0; this.score = 0; this.streak = 0;
+    $('#qintro').style.display = 'none';
+    $('#qrun').style.display = '';
+    $('#qtot').textContent = this.qs.length;
+    this.ask();
+  },
+  ask() {
+    clearPainted(); showAll();
+    $('#qfeed').classList.remove('on', 'good', 'bad');
+    const q = this.qs[this.i];
+    if (!q) return this.done();
+    this.live = true;
+    $('#qn').textContent = this.i + 1;
+    $('#qsc').textContent = this.score;
+    $('#qst').textContent = this.streak;
+    $('#qprompt').textContent = q.prompt;
+  },
+  judge(bone) {
+    const q = this.qs[this.i];
+    const ok = bone === q.answer || (q.accept || []).includes(bone);
+    this.live = false;
+    if (ok) { this.score++; this.streak++; } else { this.streak = 0; }
+
+    paint(bone, ok ? RIGHT : WRONG, ok ? [.03,.2,.07] : [.22,.03,.03]);
+    painted.add(bone);
+    if (!ok && M[q.answer]) { paint(q.answer, RIGHT, [.03,.2,.07]); painted.add(q.answer); }
+
+    const truth = byName[q.answer] ? byName[q.answer].display : q.answer;
+    const f = $('#qfeed');
+    f.className = 'on ' + (ok ? 'good' : 'bad');
+    f.innerHTML = `<b>${ok ? 'Correct' : 'Not quite'}</b> — ${truth}.<br>${q.teach || ''}
+      <div style="margin-top:10px"><button id="qnext">${this.i === this.qs.length - 1 ? 'Finish' : 'Next question →'}</button></div>`;
+    $('#qnext').addEventListener('click', () => { this.i++; this.ask(); });
+    $('#qsc').textContent = this.score;
+    $('#qst').textContent = this.streak;
+  },
+  done() {
+    this.live = false;
+    $('#qprompt').textContent = `Finished — ${this.score} of ${this.qs.length}.`;
+    $('#qfeed').className = 'on good';
+    $('#qfeed').innerHTML = `<div><button id="qagain">Try again</button></div>`;
+    $('#qagain').addEventListener('click', () => this.start());
+  },
+  stop() { this.live = false; $('#qintro').style.display = ''; $('#qrun').style.display = 'none'; },
+};
+function answer(bone) { quiz.judge(bone); select(bone, { noPaint: true }); }
+$('#qstart').addEventListener('click', () => quiz.start());
+$('#qskip').addEventListener('click', () => { if (quiz.live) { quiz.streak = 0; quiz.i++; quiz.ask(); } });
+$('#qreveal').addEventListener('click', () => { if (quiz.live) quiz.judge('__none__'); });
+
+/* ---------- controls ---------- */
+const only = (g, el) => g.querySelectorAll('button').forEach(b => {
+  b.classList.toggle('on', b === el);
+  if (b.hasAttribute('aria-pressed')) b.setAttribute('aria-pressed', String(b === el));
+});
+
+/* Gaits are UNIFIED through the scene's ModeSwitch Script: the DOM buttons
+   fire the same inputs the in-scene BtnWalk/BtnRun/BtnJump/BtnStand route
+   into, and the DOM highlight is driven from ModeSwitch's outputs (wired in
+   hookScene) — so the two control surfaces cannot disagree. */
+const GAIT_INPUT = { '': 'stand', WalkTimer: 'walk', RunTimer: 'run', JumpTimer: 'jump' };
+function setGait(timer) {
+  let sent = false;
+  try {
+    scene.getNamedNode('ModeSwitch').getField(GAIT_INPUT[timer]).setValue(Date.now() / 1000);
+    sent = true;
+    reflectGait(timer);               // optimistic; the output callback confirms
+  } catch (e) {}
+  if (!sent) {                        // scene without ModeSwitch: legacy path
+    ['WalkTimer','RunTimer','JumpTimer'].forEach(t => {
+      try { scene.getNamedNode(t).enabled = (t === timer); } catch (err) {}
+    });
+    reflectGait(timer);
+  }
+}
+function reflectGait(timer) {
+  const b = $('#gait').querySelector(`button[data-t="${timer}"]`);
+  if (b) only($('#gait'), b);
+}
+function hookModeSwitch() {
+  // DOM highlight follows the scene's own state, whichever surface changed it
+  try {
+    const ms = scene.getNamedNode('ModeSwitch');
+    const st = { walkOn: false, runOn: false, jumpOn: false };
+    for (const f of Object.keys(st)) {
+      ms.getField(f).addFieldCallback('ax', v => {
+        st[f] = v;
+        reflectGait(st.walkOn ? 'WalkTimer' : st.runOn ? 'RunTimer'
+                  : st.jumpOn ? 'JumpTimer' : '');
+      });
+    }
+    return true;
+  } catch (e) { return false; }
+}
+$('#gait').addEventListener('click', e => {
+  const b = e.target.closest('button[data-t]'); if (!b) return;
+  setGait(b.dataset.t);
+});
+$('#views').addEventListener('click', e => {
+  const b = e.target.closest('button[data-v]'); if (!b) return;
+  only($('#views'), b);
+  try { scene.getNamedNode(b.dataset.v).set_bind = true; } catch (err) {}
+});
+$('#regions').addEventListener('click', e => {
+  const b = e.target.closest('button[data-r]'); if (!b) return;
+  only($('#regions'), b);
+  region = b.dataset.r; isolated = false; $('#isolate').classList.remove('on');
+  applyRegion();
+});
+$('#frame').addEventListener('click', () => { if (selected) frameSelected(selected); });
+$('#isolate').addEventListener('click', e => {
+  if (!selected) return;
+  isolated = !isolated;
+  e.target.classList.toggle('on', isolated);
+  e.target.setAttribute('aria-pressed', String(isolated));
+  applyIsolate();
+});
+$('#reset').addEventListener('click', () => {
+  clearPainted();
+  if (selected) restore(selected);
+  selected = null; isolated = false; region = 'all';
+  $('#isolate').classList.remove('on');
+  $('#isolate').setAttribute('aria-pressed', 'false');
+  only($('#regions'), $('#regions').querySelector('[data-r=all]'));
+  only($('#views'),   $('#views').querySelector('[data-v=VP_Body]'));
+  setGait('');
+  showAll();
+  try { scene.getNamedNode('VP_Body').set_bind = true; } catch (e) {}
+  $('#detail').classList.add('empty');
+  setHash('');
+});
+
+/* ---------- search: display + name + synonyms ---------- */
+// Common names for the majors, ta_terms.txt style (build_anatomy/research/ref/),
+// keyed by manifest name with the l_/r_ side prefix stripped. The KB's own
+// per-entry synonyms merge in when present (entry.synonyms is absent until the
+// KB regenerates — coded defensively below).
+const COMMON_SYNONYMS = {
+  femur: ['thigh bone', 'thighbone'],
+  tibia: ['shin bone', 'shinbone'],
+  fibula: ['calf bone'],
+  patella: ['kneecap', 'knee cap'],
+  calcaneus: ['heel bone', 'calcaneum'],
+  talus: ['ankle bone', 'astragalus'],
+  clavicle: ['collarbone', 'collar bone'],
+  scapula: ['shoulder blade', 'shoulderblade'],
+  humerus: ['upper arm bone', 'funny bone'],
+  radius: ['forearm bone lateral'],
+  ulna: ['forearm bone medial', 'elbow bone'],
+  sternum: ['breastbone', 'breast bone'],
+  sacrum: ['sacral bone'],
+  coccyx: ['tailbone', 'tail bone'],
+  mandible: ['lower jaw', 'jawbone', 'jaw bone'],
+  maxilla: ['upper jaw'],
+  zygomatic: ['cheekbone', 'cheek bone', 'malar'],
+  frontal: ['forehead bone'],
+  pelvis: ['hip bone', 'os coxae', 'innominate'],
+  skull: ['cranium'],
+};
+let SEARCH_INDEX = null;              // built lazily once BONES + KB are in
+function buildSearchIndex() {
+  SEARCH_INDEX = BONES.map(b => {
+    const kb = (KB && KB.bones && KB.bones[b.name]) || {};
+    const syn = [];
+    if (Array.isArray(kb.synonyms)) syn.push(...kb.synonyms);
+    const base = b.name.replace(/^[lr]_/, '');
+    for (const key of Object.keys(COMMON_SYNONYMS))
+      if (base === key || base.startsWith(key + '_') || base.includes(key))
+        syn.push(...COMMON_SYNONYMS[key]);
+    return { b, hay: [b.name, b.display, ...syn].join(' | ').toLowerCase(), syn };
+  });
+}
+const q = $('#q'), hits = $('#hits');
+let hitIdx = -1;
+function closeHits() {
+  hits.classList.remove('show'); hits.innerHTML = ''; hitIdx = -1;
+  q.setAttribute('aria-expanded', 'false');
+}
+function pickHit(li) {
+  select(li.dataset.n); closeHits(); q.value = ''; q.blur();
+}
+q.addEventListener('input', () => {
+  const s = q.value.trim().toLowerCase();
+  hitIdx = -1;
+  if (!s) { closeHits(); return; }
+  if (!SEARCH_INDEX) buildSearchIndex();
+  const found = SEARCH_INDEX.filter(x => x.hay.includes(s)).slice(0, 40);
+  hits.innerHTML = found.map(x => {
+    const via = x.syn.find(y => y.toLowerCase().includes(s));
+    const showVia = via && !x.b.display.toLowerCase().includes(s)
+                        && !x.b.name.toLowerCase().includes(s);
+    return `<li role="option" data-n="${x.b.name}">${x.b.display}` +
+           (showVia ? `<span class="syn">${via}</span>` : '') +
+           `<span class="r">${x.b.region}</span></li>`;
+  }).join('');
+  hits.classList.toggle('show', found.length > 0);
+  q.setAttribute('aria-expanded', String(found.length > 0));
+});
+hits.addEventListener('click', e => {
+  const li = e.target.closest('li'); if (li) pickHit(li);
+});
+
+/* ---------- keyboard ---------- */
+q.addEventListener('keydown', e => {
+  const items = [...hits.querySelectorAll('li')];
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    if (!items.length) return;
+    e.preventDefault();
+    hitIdx = (hitIdx + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+    items.forEach((li, i) => li.classList.toggle('act', i === hitIdx));
+    items[hitIdx].scrollIntoView({ block: 'nearest' });
+  } else if (e.key === 'Enter') {
+    const li = items[hitIdx] || items[0];
+    if (li) { e.preventDefault(); pickHit(li); }
+  } else if (e.key === 'Escape') {
+    e.stopPropagation();
+    if (q.value) { q.value = ''; closeHits(); } else q.blur();
+  }
+});
+addEventListener('keydown', e => {
+  if (e.defaultPrevented) return;
+  const tag = (e.target && e.target.tagName) || '';
+  if (/INPUT|TEXTAREA|SELECT/.test(tag)) return;
+  if (e.key === '/') { e.preventDefault(); q.focus(); q.select(); return; }
+  if (e.key === 'Escape') {
+    if (isolated) {
+      isolated = false;
+      $('#isolate').classList.remove('on');
+      $('#isolate').setAttribute('aria-pressed', 'false');
+      applyIsolate();
+    } else if (tour.t) {
+      tour.stop();
+    } else if (selected) {
+      restore(selected); selected = null;
+      $('#detail').classList.add('empty');
+      document.querySelectorAll('.bone-row.sel').forEach(r => r.classList.remove('sel'));
+      setHash('');
+    }
+  }
+});
+
+/* ---------- boot ---------- */
+// The scene is fetched by hand (streamed, with real byte progress) and handed to
+// X_ITE as a string — no src attribute, no polling. Content-Length is the size on
+// the wire, which is the .gz size when the server compresses, while the stream
+// yields decoded bytes — so the bar is labelled by bytes received, never "x of y".
+const LD = {
+  setBytes(got, total) {
+    const mb = (got / 1048576).toFixed(1);
+    if (total > 0) $('#pbar').style.width = Math.min(100, got / total * 100).toFixed(1) + '%';
+    else $('#pbar').style.width = '100%';
+    $('#pbytes').textContent = mb + ' MB received';
+  },
+  phase(t) { $('#pmsg').textContent = t; },
+  fail(msg) {
+    $('#load').classList.remove('gone');
+    $('#pprog').style.display = 'none';
+    $('#perr').style.display = 'block';
+    $('#perrmsg').textContent = msg;
+  },
+  reset() {
+    $('#load').classList.remove('gone');
+    $('#perr').style.display = 'none';
+    $('#pprog').style.display = '';
+    $('#pbar').style.width = '0%';
+    $('#pbytes').textContent = '';
+    this.phase('Loading the skeleton');
+  },
+};
+
+const STALL_MS = 45000;
+async function loadWorld() {
+  LD.reset();
+  const ctrl = new AbortController();
+  let lastByte = Date.now();
+  const stall = setInterval(() => {
+    if (Date.now() - lastByte > STALL_MS)
+      ctrl.abort(new Error('Stalled — no data received for 45 s.'));
+  }, 1000);
+  try {
+    const res = await fetch('anatomy_explorer_v2.x3d', { signal: ctrl.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText} — anatomy_explorer_v2.x3d`);
+    const total = +(res.headers.get('Content-Length') || 0);
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let text = '', got = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      lastByte = Date.now();
+      got += value.length;
+      text += dec.decode(value, { stream: true });
+      LD.setBytes(got, total);
+    }
+    text += dec.decode();
+    clearInterval(stall);
+    LD.phase('Building the scene');
+    const browser = cv.browser;
+    const world = await browser.createX3DFromString(text);
+    await browser.replaceWorld(world);
+    // sanity assert (once, post-load): the named-node surface the whole UI
+    // drives must exist — getNamedNode throws if the scene came up wrong.
+    browser.currentScene.getNamedNode('TS_l_femur');
+    hookScene();
+  } catch (e) {
+    clearInterval(stall);
+    LD.fail((e && e.message) ? e.message : String(e));
+  }
+}
+// If the failure was before the manifest arrived, a bare loadWorld() would hook
+// zero bones — a full reload is the honest retry there.
+$('#retry').addEventListener('click', () => BONES.length ? loadWorld() : location.reload());
+
+(async () => {
+  let man;
+  try {
+    const r = await fetch('build_anatomy/bone_manifest.json');
+    if (!r.ok) throw new Error(`HTTP ${r.status} ${r.statusText} — bone_manifest.json`);
+    man = await r.json();
+  } catch (e) { LD.fail((e && e.message) ? e.message : String(e)); return; }
+  BONES = man.bones;
+  byName = Object.fromEntries(BONES.map(b => [b.name, b]));
+
+  // the teaching layer is optional: without it the explorer still works,
+  // it just has no tours, no quiz and no enriched fields.
+  try {
+    KB = await (await fetch('build_anatomy/anatomy_kb.json')).json();
+  } catch (e) { KB = null; }
+
+  if (KB && KB.tours) {
+    $('#tourList').innerHTML = '<h3 class="sec">Guided lessons</h3>' +
+      KB.tours.map(t => `<div class="tour" data-i="${t.id}"><b>${t.title}</b><span>${t.subtitle}</span></div>`).join('');
+    $('#tourList').addEventListener('click', e => {
+      const t = e.target.closest('.tour'); if (t) tour.start(t.dataset.i);
+    });
+  } else {
+    $('#tourList').innerHTML = '<h3 class="sec">Guided lessons</h3><p style="font-size:12px;color:var(--dim)">Knowledge base not built.</p>';
+    $('#qintro').innerHTML = '<p style="font-size:12px;color:var(--dim)">Knowledge base not built.</p>';
+  }
+
+  loadWorld();
+})();
+</script>
+</body>
+</html>
